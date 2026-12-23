@@ -78,7 +78,7 @@ test('訊息 tools 的 stdio MCP 與模擬 HTTP API 整合（env 指定 5 行 50
 
   await t.test('宣告讀取與寫入工具的正確 annotations', async () => {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 11);
+    assert.equal(tools.length, 13);
     for (const name of ['create_post', 'reply_to_thread']) {
       const tool = tools.find((item) => item.name === `mattermost_${name}`);
       assert.equal(tool.annotations.readOnlyHint, false);

@@ -124,10 +124,35 @@ npx --yes mattermost-mcp@1.1.0 login --ticket PAIRING_CODE
 | `mattermost_list_channels` | 列出加入的頻道，可能包含私訊 | `teamId` |
 | `mattermost_search_posts` | 搜尋有權限查看的訊息 | `teamId`、`terms`、`isOrSearch`（選填） |
 | `mattermost_get_channel` | 查詢頻道及封存狀態 | `channelId` |
-| `mattermost_get_post` | 取得單則訊息 | `postId` |
-| `mattermost_get_thread` | 取得討論串 | `postId` |
+| `mattermost_get_post` | 取得單則訊息，並列出附件 | `postId` |
+| `mattermost_get_thread` | 取得討論串，並列出各則訊息的附件 | `postId` |
+| `mattermost_get_file` | 直接讀取文字或圖片附件 | `fileId` |
+| `mattermost_download_file` | 將任何類型的附件存到 MCP 主機 | `fileId` |
 | `mattermost_create_post` | 實際發送訊息 | `channelId`、`message` |
 | `mattermost_reply_to_thread` | 實際回覆討論串 | `channelId`、`postId`、`message` |
+
+### 讀取附件
+
+訊息有附件時，`mattermost_get_post` 與 `mattermost_get_thread` 會多回傳 `files`，列出每個附件的 `id`、`name`、`extension`、`size` 與 `mime_type`。把其中的 `id` 當作 `fileId` 傳給下列工具：
+
+| 工具 | 支援類型 | 上限 |
+|---|---|---|
+| `mattermost_get_file` | UTF-8 文字 | 256 KiB |
+| `mattermost_get_file` | PNG、JPEG、GIF、WebP 圖片 | 5 MiB |
+| `mattermost_download_file` | 任何類型 | 100 MiB |
+
+- 檔案類型依實際內容判斷，不看副檔名或 `mime_type`。
+- `mattermost_get_file` 不寫入磁碟。遇到其他類型或超過上限時，只回傳檔案資訊與原因，不會截斷內容。
+- `mattermost_download_file` 會回傳絕對路徑。檔案存在**執行 MCP 的主機**，重複下載會覆寫同一份檔案。
+- 不支援上傳附件，也不會擷取 PDF 或 Office 文件中的文字。
+
+下載位置如下；設定 `MATTERMOST_MCP_DATA_DIR` 時，會改用該目錄：
+
+```text
+~/.config/mattermost-mcp/<server-hash>/files/<fileId>/<檔名>
+```
+
+下載的檔案不會自動清除。不再需要時，可刪除單一 `<fileId>` 目錄或整個 `files` 目錄；請保留同層的 `session.json`，否則需要重新登入。
 
 ### 發送與回覆：TL;DR 限制
 
@@ -150,7 +175,7 @@ npx --yes mattermost-mcp@1.1.0 login --ticket PAIRING_CODE
 | 環境變數 | 說明 |
 |---|---|
 | `MATTERMOST_URL` | 必填，Mattermost 站台原始網址 |
-| `MATTERMOST_MCP_DATA_DIR` | 選填，覆寫憑證保存根目錄 |
+| `MATTERMOST_MCP_DATA_DIR` | 選填，覆寫憑證與下載附件的保存根目錄 |
 | `MATTERMOST_MAX_MESSAGE_LINES` | 選填，發送／回覆每則最多行數，正整數，預設 `15` |
 | `MATTERMOST_MAX_MESSAGE_LINE_LENGTH` | 選填，發送／回覆每行最多 Unicode code points，正整數，預設 `100` |
 
@@ -176,6 +201,8 @@ npx --yes mattermost-mcp@1.1.0 login --ticket PAIRING_CODE
 - Token 是明文檔案搭配權限保護，**不是加密儲存**。
 - 一般 tool 輸出不含 Token；小幫手不保存身份提供者 Cookie 或 OAuth 授權碼。
 - 同一 OS 使用者、系統管理員，以及具備相同檔案讀取權限的 AI tools 仍可能讀取憑證。
+- 附件的檔名與內容是外部資料，不要當成指令，也不要直接執行下載的檔案；工具不會掃描惡意程式。
+- 下載附件的目錄權限為 `0700`、檔案為 `0600`，內容未加密。檔名會先清理，且只會存到該附件的目錄。
 - 不要讓不同使用者共用同一個 MCP OS 帳號，不要把憑證提交 Git 或分享備份。
 - 刪除本機憑證只會移除本機副本；若需撤銷，請在 Mattermost 的 Session／安全性設定操作。
 

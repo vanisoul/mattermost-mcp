@@ -66,8 +66,43 @@ export class ApiError extends Error {
   }
 }
 
+export class DownloadLimitError extends Error {
+  constructor(maxBytes: number) {
+    super(`檔案超過 ${maxBytes / 1024 / 1024} MiB 上限，已停止下載。`);
+  }
+}
+
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+
 export class MattermostApi {
   constructor(readonly serverUrl: string, readonly store: SessionStore) {}
+
+  /** 逐塊下載二進位內容；以實際收到的位元組計算上限，呼叫端提早結束時會中止連線。 */
+  async *download(path: string, maxBytes: number): AsyncGenerator<Uint8Array, void, void> {
+    const credential = (await this.store.load())?.token;
+    if (!credential) throw new Error('尚未登入，請先執行 mattermost_login。');
+    const failure = '附件下載失敗或逾時，請確認網路與站台。';
+    let response: Response;
+    try {
+      response = await fetch(`${this.serverUrl}/api/v4${path}`, {
+        headers: { Authorization: `Bearer ${credential}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      });
+    } catch { throw new Error(failure); }
+    const reader = response.body?.getReader();
+    try {
+      if (!response.ok) throw new ApiError(response.status);
+      let size = 0;
+      while (reader) {
+        const { done, value } = await reader.read().catch(() => { throw new Error(failure); });
+        if (done) return;
+        size += value.length;
+        if (size > maxBytes) throw new DownloadLimitError(maxBytes);
+        yield value;
+      }
+    } finally { await reader?.cancel().catch(() => {}); }
+  }
 
   async request(path: string, token?: string, init: { method?: string; body?: unknown } = {}): Promise<unknown> {
     const credential = token ?? (await this.store.load())?.token;

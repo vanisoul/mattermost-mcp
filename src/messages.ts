@@ -1,8 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { id, summarizeAttachments } from './files.js';
 import { MattermostApi } from './session.js';
 
-const id = z.string().regex(/^[a-z0-9]{26}$/, '必須是 26 個小寫英數字元的 Mattermost ID。');
 export const DEFAULT_MAX_MESSAGE_LINES = 15;
 export const DEFAULT_MAX_MESSAGE_LINE_LENGTH = 100;
 
@@ -46,8 +46,15 @@ const postSchema = z.object({
   id, channel_id: id, root_id: z.string(), user_id: id, message: z.string(),
   create_at: z.number(), update_at: z.number(), delete_at: z.number(), reply_count: z.number().optional(),
 });
+/** 有附件時才加上 files；附件欄位格式異常不影響訊息本身。 */
+const postWithFilesSchema = postSchema.extend({
+  file_ids: z.unknown().optional(), metadata: z.unknown().optional(),
+}).transform(({ file_ids, metadata, ...post }) => {
+  const files = summarizeAttachments(file_ids, metadata);
+  return files.length > 0 ? { ...post, files } : post;
+});
 const threadSchema = z.object({
-  order: z.array(id), posts: z.record(id, postSchema),
+  order: z.array(id), posts: z.record(id, postWithFilesSchema),
   next_post_id: z.string().optional(), prev_post_id: z.string().optional(),
 });
 
@@ -77,7 +84,7 @@ export class MessageService {
   }
 
   async getPost(postId: string) {
-    return parse(postSchema, await this.api.request(`/posts/${postId}`));
+    return parse(postWithFilesSchema, await this.api.request(`/posts/${postId}`));
   }
 
   async getThread(postId: string) {
@@ -133,12 +140,12 @@ export function registerMessageTools(server: McpServer, api: MattermostApi, limi
   }, ({ channelId }) => result(() => service.getChannel(channelId)));
 
   server.registerTool('mattermost_get_post', {
-    description: '取得單則訊息，包含 channel_id 及討論串 root_id。唯讀操作。',
+    description: '取得單則訊息，包含 channel_id 及討論串 root_id。有附件時會列在 files，請用 mattermost_get_file 讀取文字或圖片，其他類型用 mattermost_download_file 下載。唯讀操作。',
     inputSchema: { postId: id }, annotations: readOnly,
   }, ({ postId }) => result(() => service.getPost(postId)));
 
   server.registerTool('mattermost_get_thread', {
-    description: '取得指定訊息所屬的討論串及回覆。唯讀操作。',
+    description: '取得指定訊息所屬的討論串及回覆。有附件的訊息會列出 files，請用 mattermost_get_file 讀取文字或圖片，其他類型用 mattermost_download_file 下載。唯讀操作。',
     inputSchema: { postId: id }, annotations: readOnly,
   }, ({ postId }) => result(() => service.getThread(postId)));
 

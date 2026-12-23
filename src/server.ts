@@ -5,6 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { MattermostApi, SessionStore, normalizeServerUrl } from './session.js';
 import { PairingService, encodeTicket } from './pairing.js';
+import { registerFileTools } from './files.js';
 import { messageLimitsFromEnv, registerMessageTools } from './messages.js';
 import { loginCommand, PACKAGE_NAME, PACKAGE_VERSION } from './package-info.js';
 const rawServerUrl = process.env.MATTERMOST_URL;
@@ -91,5 +92,6 @@ server.registerTool('mattermost_search_posts', {
 });
 
 registerMessageTools(server, api, MESSAGE_LIMITS);
+registerFileTools(server, api);
 
 await server.connect(new StdioServerTransport());
